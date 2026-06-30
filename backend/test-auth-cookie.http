@@ -1,0 +1,228 @@
+### Cookie-Based Authentication Testing
+### Use with VS Code REST Client extension or IntelliJ HTTP Client
+
+### Variables
+@baseUrl = http://localhost:8080
+@username = testuser
+@password = password123
+@accessToken = 
+
+### ============================================
+### 1. Login - Cookie will be set automatically
+### ============================================
+POST {{baseUrl}}/auth/token
+Content-Type: application/json
+
+{
+  "username": "{{username}}",
+  "password": "{{password}}"
+}
+
+### Response will include:
+### - accessToken in body
+### - refreshToken in body (for info)
+### - Set-Cookie: refreshToken=xxx; HttpOnly; Secure; SameSite=Strict
+
+### Copy accessToken to @accessToken variable above
+
+### ============================================
+### 2. Introspect Token
+### ============================================
+POST {{baseUrl}}/auth/introspect
+Content-Type: application/json
+
+{
+  "token": "{{accessToken}}"
+}
+
+### ============================================
+### 3. Access Protected Resource
+### ============================================
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{accessToken}}
+
+### ============================================
+### 4. Refresh Token (Cookie sent automatically)
+### ============================================
+POST {{baseUrl}}/auth/refresh
+Content-Type: application/json
+
+{
+  "accessToken": "{{accessToken}}"
+}
+
+### NOTE: refreshToken is read from cookie automatically
+### No need to include refreshToken in body
+### New cookie will be set in response
+
+### ============================================
+### 5. Logout (Cookie sent automatically)
+### ============================================
+POST {{baseUrl}}/auth/logout
+Content-Type: application/json
+
+{
+  "accessToken": "{{accessToken}}"
+}
+
+### NOTE: refreshToken is read from cookie automatically
+### Cookie will be deleted (Max-Age=0)
+
+### ============================================
+### Test Scenarios
+### ============================================
+
+### Scenario 1: Full Flow with Cookie
+# 1. Login (API #1) → Cookie set
+# 2. Access protected (API #3) → Success
+# 3. Refresh (API #4) → Cookie updated
+# 4. Access protected again → Success with new token
+# 5. Logout (API #5) → Cookie deleted
+# 6. Try refresh again → Fail (cookie deleted)
+
+### Scenario 2: Refresh without sending body refreshToken
+# 1. Login
+# 2. Call refresh with ONLY accessToken in body
+# 3. Should work (refreshToken from cookie)
+
+### Scenario 3: Logout without sending body refreshToken
+# 1. Login
+# 2. Call logout with ONLY accessToken in body
+# 3. Should work (refreshToken from cookie)
+
+### ============================================
+### Testing with cURL
+### ============================================
+
+### Login and save cookie
+# curl -X POST http://localhost:8080/auth/token \
+#   -H "Content-Type: application/json" \
+#   -d '{"username":"user123","password":"pass123"}' \
+#   -c cookies.txt -v
+
+### Refresh with cookie
+# curl -X POST http://localhost:8080/auth/refresh \
+#   -H "Content-Type: application/json" \
+#   -d '{"accessToken":"OLD_TOKEN"}' \
+#   -b cookies.txt -c cookies.txt -v
+
+### Logout with cookie
+# curl -X POST http://localhost:8080/auth/logout \
+#   -H "Content-Type: application/json" \
+#   -d '{"accessToken":"TOKEN"}' \
+#   -b cookies.txt -v
+
+### ============================================
+### Browser Testing
+### ============================================
+
+### 1. Open Browser DevTools → Application → Cookies
+### 2. Login via your frontend
+### 3. Check if "refreshToken" cookie is present
+### 4. Verify attributes:
+###    - HttpOnly: ✓
+###    - Secure: ✓
+###    - SameSite: Strict
+###    - Max-Age: 604800 (7 days)
+### 5. Do logout
+### 6. Verify cookie is deleted
+
+### ============================================
+### IMPORTANT: Frontend Configuration
+### ============================================
+
+### Fetch API
+# fetch('/auth/token', {
+#   method: 'POST',
+#   headers: { 'Content-Type': 'application/json' },
+#   credentials: 'include', // ← MUST INCLUDE
+#   body: JSON.stringify({ username, password })
+# });
+
+### Axios
+# const api = axios.create({
+#   baseURL: 'http://localhost:8080',
+#   withCredentials: true // ← MUST INCLUDE
+# });
+
+### ============================================
+### Troubleshooting
+### ============================================
+
+### Cookie not being set?
+# 1. Check CORS configuration: allowCredentials = true
+# 2. Check if using HTTPS in production
+# 3. Check browser console for CORS errors
+# 4. Verify Set-Cookie header in response
+
+### Cookie not being sent?
+# 1. Check credentials: 'include' in fetch
+# 2. Check withCredentials: true in axios
+# 3. Check SameSite policy
+# 4. Check cookie domain and path
+
+### Refresh fails with "UNAUTHENTICATED"?
+# 1. Check if cookie exists in browser
+# 2. Check if cookie matches Redis
+# 3. Check if user is active
+# 4. Check if password was changed
+
+### ============================================
+### Redis Debugging Commands
+### ============================================
+
+### Check refresh token in Redis
+# redis-cli GET "refresh:{userId}"
+
+### Check if token is blacklisted
+# redis-cli GET "blacklist:access:{token}"
+# redis-cli GET "blacklist:refresh:{token}"
+
+### Check password change timestamp
+# redis-cli GET "pwd_changed:{userId}"
+
+### List all auth keys
+# redis-cli KEYS "refresh:*"
+# redis-cli KEYS "blacklist:*"
+# redis-cli KEYS "pwd_changed:*"
+
+### Clear all auth data (for testing)
+# redis-cli KEYS "refresh:*" | xargs redis-cli DEL
+# redis-cli KEYS "blacklist:*" | xargs redis-cli DEL
+# redis-cli KEYS "pwd_changed:*" | xargs redis-cli DEL
+
+### ============================================
+### Security Notes
+### ============================================
+
+### ✅ DO:
+# - Use HTTPS in production
+# - Set allowCredentials = true in CORS
+# - Include credentials in frontend requests
+# - Store only accessToken in localStorage
+# - Let browser manage refreshToken cookie
+
+### ❌ DON'T:
+# - Store refreshToken in localStorage
+# - Log cookie values
+# - Use HTTP in production
+# - Forget credentials: 'include'
+# - Share cookies across different domains
+
+### ============================================
+### Expected Behavior
+### ============================================
+
+### Login Response Headers:
+# HTTP/1.1 200 OK
+# Content-Type: application/json
+# Set-Cookie: refreshToken=eyJhbGc...; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Strict
+
+### Refresh Request Headers:
+# POST /auth/refresh HTTP/1.1
+# Content-Type: application/json
+# Cookie: refreshToken=eyJhbGc...
+
+### Logout Response Headers:
+# HTTP/1.1 200 OK
+# Set-Cookie: refreshToken=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict

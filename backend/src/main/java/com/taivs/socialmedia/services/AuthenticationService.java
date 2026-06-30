@@ -1,0 +1,52 @@
+package com.taivs.socialmedia.services;
+
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.JWSSigner;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.taivs.socialmedia.dtos.request.*;
+import com.taivs.socialmedia.dtos.response.AuthenticationTokens;
+import com.taivs.socialmedia.dtos.response.IntrospectResponse;
+import com.taivs.socialmedia.dtos.response.OutboundOAuthStateResponse;
+import com.taivs.socialmedia.models.Role;
+import com.taivs.socialmedia.models.User;
+import com.taivs.socialmedia.models.UserIdentity;
+import com.taivs.socialmedia.enums.AuthProviderType;
+import com.taivs.socialmedia.exception.AppException;
+import com.taivs.socialmedia.exception.ErrorCode;
+import com.taivs.socialmedia.repositories.RoleRepository;
+import com.taivs.socialmedia.repositories.UserIdentityRepository;
+import com.taivs.socialmedia.repositories.UserRepository;
+import com.taivs.socialmedia.utils.TokenIntrospector;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import java.text.ParseException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+public interface AuthenticationService {
+    public OutboundOAuthStateResponse issueOutboundOAuthState();
+    public IntrospectResponse introspect(IntrospectRequest request) throws JOSEException, ParseException;
+    public AuthenticationTokens authenticate(AuthenticationRequest request);
+    public Map<String, String> generateTokensForOAuth2(User user, HttpServletRequest httpRequest);
+    public void persistSessionTokens(User user, String accessToken, String refreshToken);
+    public void logout(String accessToken, String refreshToken) throws ParseException, JOSEException;
+    public AuthenticationTokens refreshToken(String refreshToken, String accessToken) throws ParseException, JOSEException;
+    public void forgotPassword(String email);
+    public void resetPassword(String token, String newPassword);
+    public AuthenticationTokens authenticateWithOAuth2Code(ExchangeTokenRequest request, HttpServletRequest httpRequest);
+}
